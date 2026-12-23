@@ -1,0 +1,136 @@
+.page {
+  color: #f5f5f5;
+}
+
+.heading {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  margin-bottom: 28px;
+
+  svg {
+    color: #a78bfa;
+  }
+
+  h1 {
+    font-size: 30px;
+    margin: 0 0 6px;
+  }
+
+  p {
+    color: #a1a1aa;
+    margin: 0;
+  }
+}
+
+.list {
+  display: grid;
+  gap: 20px;
+}
+
+.card,
+.empty {
+  background: #17171f;
+  border: 1px solid #30303b;
+  border-radius: 18px;
+  padding: 24px;
+}
+
+.cardHeader {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.organization {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+
+  svg {
+    color: #a78bfa;
+  }
+
+  h2 {
+    font-size: 20px;
+    margin: 0;
+  }
+}
+
+.details {
+  display: grid;
+  gap: 8px;
+  color: #a1a1aa;
+  margin: 20px 0;
+  overflow-wrap: anywhere;
+}
+
+.pending,
+.approved,
+.rejected {
+  padding: 6px 14px;
+  border-radius: 20px;
+  font-size: 13px;
+  text-transform: capitalize;
+}
+
+.pending {
+  background: #422f13;
+  color: #fbbf24;
+}
+
+.approved {
+  background: #123a2b;
+  color: #4ade80;
+}
+
+.rejected {
+  background: #451e24;
+  color: #f87171;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+
+  button {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 10px 18px;
+    border: none;
+    border-radius: 10px;
+    color: white;
+    cursor: pointer;
+    font-weight: 600;
+
+    &:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
+    }
+  }
+}
+
+.approve {
+  background: #16a34a;
+}
+
+.reject {
+  background: #dc2626;
+}
+
+.empty {
+  text-align: center;
+  color: #a1a1aa;
+}
+
+.error {
+  color: #f87171;
+  padding: 14px;
+  margin-bottom: 16px;
+  background: #451e24;
+  border-radius: 10px;
+}
