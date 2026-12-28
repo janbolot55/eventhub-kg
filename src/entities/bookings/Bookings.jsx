@@ -1,91 +1,132 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   Search,
   Download,
   Ticket,
   Users,
   Wallet,
-  TrendingUp,
   CalendarDays,
-  MoreVertical,
   Eye,
 } from "lucide-react";
+
+import { supabase } from "../../pages/services/supabase/SupabaseClient";
 import styles from "./Bookings.module.scss";
 
-const bookingsData = [
-  {
-    id: "BK-1024",
-    customer: "Alexander Smith",
-    email: "alex.smith@email.com",
-    event: "Mountain Music Festival",
-    date: "Aug 24, 2026",
-    tickets: 2,
-    amount: "1,000",
-    status: "Confirmed",
-  },
-  {
-    id: "BK-1025",
-    customer: "Emma Johnson",
-    email: "emma.j@email.com",
-    event: "Night of Champions",
-    date: "Sep 12, 2026",
-    tickets: 1,
-    amount: "500",
-    status: "Confirmed",
-  },
-  {
-    id: "BK-1026",
-    customer: "Daniel Brown",
-    email: "daniel.b@email.com",
-    event: "Mountain Music Festival",
-    date: "Aug 24, 2026",
-    tickets: 3,
-    amount: "1,500",
-    status: "Pending",
-  },
-  {
-    id: "BK-1027",
-    customer: "Sophia Wilson",
-    email: "sophia.w@email.com",
-    event: "Art Space Exhibition",
-    date: "Oct 05, 2026",
-    tickets: 2,
-    amount: "800",
-    status: "Cancelled",
-  },
-  {
-    id: "BK-1028",
-    customer: "Michael Davis",
-    email: "michael.d@email.com",
-    event: "Night of Champions",
-    date: "Sep 12, 2026",
-    tickets: 4,
-    amount: "2,000",
-    status: "Confirmed",
-  },
-  {
-    id: "BK-1029",
-    customer: "Olivia Martin",
-    email: "olivia.m@email.com",
-    event: "Mountain Music Festival",
-    date: "Aug 24, 2026",
-    tickets: 1,
-    amount: "500",
-    status: "Pending",
-  },
-];
-
 const Bookings = () => {
+  const [bookings, setBookings] = useState([]);
   const [activeFilter, setActiveFilter] = useState("All");
   const [search, setSearch] = useState("");
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [selectedBooking, setSelectedBooking] = useState(null);
 
-  const filters = ["All", "Confirmed", "Pending", "Cancelled"];
+  const filters = ["All", "Confirmed", "Pending", "Failed", "Refunded"];
 
-  const filteredBookings = bookingsData.filter((booking) => {
+  useEffect(() => {
+    const fetchBookings = async () => {
+      try {
+        setLoading(true);
+        setError("");
+
+        const {
+          data: { user },
+          error: authError,
+        } = await supabase.auth.getUser();
+
+        if (authError) throw authError;
+
+        if (!user) {
+          throw new Error("Please log in.");
+        }
+
+        // Мероприятия текущего организатора
+        const { data: events, error: eventsError } = await supabase
+          .from("events")
+          .select("id, title")
+          .eq("organizer_id", user.id);
+
+        if (eventsError) throw eventsError;
+
+        if (!events?.length) {
+          setBookings([]);
+          return;
+        }
+
+        const eventIds = events.map((event) => event.id);
+
+        // Все бронирования этих мероприятий
+        const { data: rows, error: bookingsError } = await supabase
+          .from("bookings")
+          .select("*")
+          .in("event_id", eventIds)
+          .order("created_at", { ascending: false });
+
+        if (bookingsError) throw bookingsError;
+
+        const userIds = [...new Set(rows.map((item) => item.user_id))];
+
+        let profiles = [];
+
+        if (userIds.length) {
+          const { data, error: profilesError } = await supabase
+            .from("profiles")
+            .select("id, full_name")
+            .in("id", userIds);
+
+          if (profilesError) throw profilesError;
+
+          profiles = data || [];
+        }
+
+        const statusMap = {
+          paid: "Confirmed",
+          pending: "Pending",
+          failed: "Failed",
+          refunded: "Refunded",
+        };
+
+        const formatted = rows.map((booking) => {
+          const event = events.find((item) => item.id === booking.event_id);
+
+          const profile = profiles.find((item) => item.id === booking.user_id);
+
+          return {
+            id: booking.id,
+            customer: profile?.full_name || "Customer",
+            event: event?.title || "Unknown event",
+            date: new Date(booking.created_at).toLocaleDateString("en-GB"),
+            tickets: booking.ticket_count,
+            amount: Number(booking.total_price),
+            status: statusMap[booking.payment_status] || "Pending",
+            checkIn: booking.check_in_status,
+          };
+        });
+
+        setBookings(formatted);
+      } catch (err) {
+        console.error(err);
+        setError(err.message || "Failed to load bookings.");
+      } finally {
+        setLoading(false);
+      }
+    };
+
+    fetchBookings();
+  }, []);
+
+  // Статистика
+  const confirmed = bookings.filter((item) => item.status === "Confirmed");
+
+  const pending = bookings.filter((item) => item.status === "Pending");
+
+  const revenue = confirmed.reduce((sum, item) => sum + item.amount, 0);
+
+  // Поиск и фильтрация
+  const filteredBookings = bookings.filter((booking) => {
+    const query = search.trim().toLowerCase();
+
     const matchesFilter =
       activeFilter === "All" || booking.status === activeFilter;
-
-    const query = search.toLowerCase();
 
     const matchesSearch =
       booking.customer.toLowerCase().includes(query) ||
@@ -94,6 +135,59 @@ const Bookings = () => {
 
     return matchesFilter && matchesSearch;
   });
+
+  // Экспорт CSV
+  const exportReport = () => {
+    const rows = [
+      [
+        "Booking ID",
+        "Customer",
+        "Event",
+        "Date",
+        "Tickets",
+        "Amount",
+        "Status",
+      ],
+      ...filteredBookings.map((item) => [
+        item.id,
+        item.customer,
+        item.event,
+        item.date,
+        item.tickets,
+        item.amount,
+        item.status,
+      ]),
+    ];
+
+    const csv = rows
+      .map((row) =>
+        row
+          .map((value) => {
+            let text = String(value ?? "");
+
+            if (/^[\s]*[=+\-@]/.test(text)) {
+              text = "'" + text;
+            }
+
+            return `"${text.replace(/"/g, '""')}"`;
+          })
+          .join(","),
+      )
+      .join("\n");
+
+    const blob = new Blob(["\uFEFF" + csv], {
+      type: "text/csv;charset=utf-8;",
+    });
+
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+
+    link.href = url;
+    link.download = "eventhub-bookings.csv";
+    link.click();
+
+    URL.revokeObjectURL(url);
+  };
 
   return (
     <section className={styles.page}>
@@ -104,7 +198,12 @@ const Bookings = () => {
           <p>Track ticket reservations and customer payments.</p>
         </div>
 
-        <button className={styles.exportButton} type="button">
+        <button
+          className={styles.exportButton}
+          type="button"
+          onClick={exportReport}
+          disabled={loading || !filteredBookings.length}
+        >
           <Download size={17} />
           Export Report
         </button>
@@ -116,7 +215,7 @@ const Bookings = () => {
             <Ticket size={19} />
           </span>
           <p>Total Bookings</p>
-          <h2>248</h2>
+          <h2>{bookings.length}</h2>
           <small>All reservations</small>
         </article>
 
@@ -125,8 +224,8 @@ const Bookings = () => {
             <Users size={19} />
           </span>
           <p>Confirmed</p>
-          <h2>210</h2>
-          <small>Successful bookings</small>
+          <h2>{confirmed.length}</h2>
+          <small>Paid bookings</small>
         </article>
 
         <article className={styles.statCard}>
@@ -135,11 +234,9 @@ const Bookings = () => {
           </span>
           <p>Total Revenue</p>
           <h2>
-            635K <small>сом</small>
+            {revenue.toLocaleString("en-US")} <small>сом</small>
           </h2>
-          <small>
-            <TrendingUp size={13} /> Booking revenue
-          </small>
+          <small>Paid booking revenue</small>
         </article>
 
         <article className={styles.statCard}>
@@ -147,8 +244,8 @@ const Bookings = () => {
             <CalendarDays size={19} />
           </span>
           <p>Pending</p>
-          <h2>18</h2>
-          <small>Awaiting confirmation</small>
+          <h2>{pending.length}</h2>
+          <small>Awaiting payment</small>
         </article>
       </div>
 
@@ -182,6 +279,8 @@ const Bookings = () => {
           ))}
         </div>
 
+        {error && <p style={{ color: "#ef4444" }}>{error}</p>}
+
         <div className={styles.tableWrapper}>
           <table className={styles.table}>
             <thead>
@@ -193,48 +292,60 @@ const Bookings = () => {
                 <th>Tickets</th>
                 <th>Amount</th>
                 <th>Status</th>
-                <th></th>
+                <th>Action</th>
               </tr>
             </thead>
 
             <tbody>
-              {filteredBookings.map((booking) => (
-                <tr key={booking.id}>
-                  <td className={styles.bookingId}>{booking.id}</td>
-                  <td>
-                    <div className={styles.customer}>
-                      <strong>{booking.customer}</strong>
-                      <span>{booking.email}</span>
-                    </div>
-                  </td>
-                  <td>{booking.event}</td>
-                  <td>{booking.date}</td>
-                  <td>{booking.tickets}</td>
-                  <td className={styles.amount}>{booking.amount} сом</td>
-                  <td>
-                    <span
-                      className={`${styles.status} ${
-                        styles[booking.status.toLowerCase()]
-                      }`}
-                    >
-                      {booking.status}
-                    </span>
-                  </td>
-                  <td>
-                    <button
-                      type="button"
-                      className={styles.moreButton}
-                      title="Booking options"
-                    >
-                      <MoreVertical size={18} />
-                    </button>
-                  </td>
-                </tr>
-              ))}
+              {!loading &&
+                filteredBookings.map((booking) => (
+                  <tr key={booking.id}>
+                    <td className={styles.bookingId} title={booking.id}>
+                      {booking.id.slice(0, 8)}
+                    </td>
+
+                    <td>
+                      <div className={styles.customer}>
+                        <strong>{booking.customer}</strong>
+                      </div>
+                    </td>
+
+                    <td>{booking.event}</td>
+                    <td>{booking.date}</td>
+                    <td>{booking.tickets}</td>
+
+                    <td className={styles.amount}>
+                      {booking.amount.toLocaleString("en-US")} сом
+                    </td>
+
+                    <td>
+                      <span
+                        className={`${styles.status} ${
+                          styles[booking.status.toLowerCase()] || ""
+                        }`}
+                      >
+                        {booking.status}
+                      </span>
+                    </td>
+
+                    <td>
+                      <button
+                        type="button"
+                        className={styles.moreButton}
+                        title="View details"
+                        onClick={() => setSelectedBooking(booking)}
+                      >
+                        <Eye size={18} />
+                      </button>
+                    </td>
+                  </tr>
+                ))}
             </tbody>
           </table>
 
-          {filteredBookings.length === 0 && (
+          {loading && <p>Loading bookings...</p>}
+
+          {!loading && !error && filteredBookings.length === 0 && (
             <div className={styles.empty}>
               <Ticket size={30} />
               <h3>No bookings found</h3>
@@ -245,12 +356,30 @@ const Bookings = () => {
 
         <div className={styles.tableFooter}>
           <span>Showing {filteredBookings.length} bookings</span>
-          <button type="button" disabled>
-            <Eye size={15} />
-            View details
-          </button>
         </div>
       </div>
+
+      {selectedBooking && (
+        <div className={styles.bookingPanel}>
+          <h2>Booking Details</h2>
+          <p>ID: {selectedBooking.id}</p>
+          <p>Customer: {selectedBooking.customer}</p>
+          <p>Event: {selectedBooking.event}</p>
+          <p>Date: {selectedBooking.date}</p>
+          <p>Tickets: {selectedBooking.tickets}</p>
+          <p>Amount: {selectedBooking.amount} сом</p>
+          <p>Status: {selectedBooking.status}</p>
+          <p>Check-in: {selectedBooking.checkIn}</p>
+
+          <button
+            type="button"
+            className={styles.exportButton}
+            onClick={() => setSelectedBooking(null)}
+          >
+            Close
+          </button>
+        </div>
+      )}
     </section>
   );
 };

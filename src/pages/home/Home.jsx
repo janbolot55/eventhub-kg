@@ -1,4 +1,5 @@
 import { Link } from "react-router-dom";
+
 import {
   ArrowRight,
   ArrowUpRight,
@@ -10,50 +11,45 @@ import {
   Mic2,
   Sparkles,
   Ticket,
+  Heart,
 } from "lucide-react";
 
+import { useMain } from "../../app/provider/MainProvider";
+
 import styles from "./Home.module.scss";
-import heroImg from "../../../public/img/hero-event.jpg";
-import event from "../../../public/img/event-1.jpg";
 
 const categories = [
-  { title: "Music", icon: Music2, count: "120+ events" },
-  { title: "Sports", icon: Trophy, count: "45+ events" },
-  { title: "Art & Culture", icon: Palette, count: "32+ events" },
-  { title: "Concerts", icon: Mic2, count: "80+ events" },
+  { title: "Music", icon: Music2 },
+  { title: "Sports", icon: Trophy },
+  { title: "Art & Culture", icon: Palette },
+  { title: "Concerts", icon: Mic2 },
 ];
 
-const events = [
-  {
-    title: "Mountain Music Festival",
-    category: "MUSIC FESTIVAL",
-    date: "DEC 20, 2026",
-    location: "Bishkek, Kyrgyzstan",
-    price: "From 1,500 сом",
-    image: <img src={event.image} alt={event.title} />,
-    color: "purple",
-  },
-  {
-    title: "Night of Champions",
-    category: "SPORTS",
-    date: "DEC 24, 2026",
-    location: "Bishkek Arena",
-    price: "From 800 сом",
-    image: <img src={event.image} alt={event.title} />,
-    color: "orange",
-  },
-  {
-    title: "Art Space Exhibition",
-    category: "ART & CULTURE",
-    date: "DEC 28, 2026",
-    location: "Bishkek, Kyrgyzstan",
-    price: "From 500 сом",
-    image: "/img/event-1.jpg",
-    color: "blue",
-  },
-];
+function formatDate(date) {
+  if (!date) return "Date to be announced";
+
+  return new Date(`${date}T12:00:00`)
+    .toLocaleDateString("en-US", {
+      month: "short",
+      day: "numeric",
+      year: "numeric",
+    })
+    .toUpperCase();
+}
 
 const Home = () => {
+  const {
+    events,
+    eventsLoading,
+    eventsError,
+    fetchEvents,
+    toggleFavorite,
+    isFavorite,
+    changeCategory,
+  } = useMain();
+
+  const featuredEvents = events.slice(0, 3);
+
   return (
     <div className={styles.home}>
       {/* HERO */}
@@ -94,16 +90,18 @@ const Home = () => {
 
           <div className={styles.heroStats}>
             <div>
-              <strong>250+</strong>
+              <strong>{events.length}</strong>
               <span>Events</span>
             </div>
+
             <div>
-              <strong>15K+</strong>
-              <span>Visitors</span>
-            </div>
-            <div>
-              <strong>12+</strong>
+              <strong>4</strong>
               <span>Categories</span>
+            </div>
+
+            <div>
+              <strong>KG</strong>
+              <span>Kyrgyzstan</span>
             </div>
           </div>
         </div>
@@ -116,6 +114,7 @@ const Home = () => {
 
             <div className={styles.floatingCard}>
               <span className={styles.liveDot} />
+
               <div>
                 <strong>Live Events</strong>
                 <span>Happening near you</span>
@@ -137,10 +136,15 @@ const Home = () => {
         <div className={styles.sectionHeading}>
           <div>
             <span className={styles.sectionLabel}>EXPLORE BY INTEREST</span>
+
             <h2>Discover Categories</h2>
           </div>
 
-          <Link to="/events" className={styles.viewAll}>
+          <Link
+            to="/events"
+            className={styles.viewAll}
+            onClick={() => changeCategory("All")}
+          >
             View all <ArrowUpRight size={17} />
           </Link>
         </div>
@@ -149,21 +153,29 @@ const Home = () => {
           {categories.map((category, index) => {
             const Icon = category.icon;
 
+            const count = events.filter(
+              (event) =>
+                event.category?.toLowerCase() === category.title.toLowerCase(),
+            ).length;
+
             return (
               <Link
                 to="/events"
                 className={styles.categoryCard}
                 key={category.title}
+                onClick={() => changeCategory(category.title)}
               >
                 <span
-                  className={`${styles.categoryIcon} ${styles[`category${index}`]}`}
+                  className={`${styles.categoryIcon} ${
+                    styles[`category${index}`]
+                  }`}
                 >
                   <Icon size={25} />
                 </span>
 
                 <div>
                   <h3>{category.title}</h3>
-                  <p>{category.count}</p>
+                  <p>{count} events</p>
                 </div>
 
                 <ArrowUpRight className={styles.categoryArrow} size={19} />
@@ -178,7 +190,9 @@ const Home = () => {
         <div className={styles.sectionHeading}>
           <div>
             <span className={styles.sectionLabel}>DON'T MISS OUT</span>
+
             <h2>Featured Events</h2>
+
             <p className={styles.sectionDescription}>
               Experiences worth making time for.
             </p>
@@ -189,46 +203,81 @@ const Home = () => {
           </Link>
         </div>
 
+        {eventsLoading && <p>Loading events...</p>}
+
+        {eventsError && (
+          <div>
+            <p>Failed to load events.</p>
+
+            <button onClick={fetchEvents}>Try again</button>
+          </div>
+        )}
+
+        {!eventsLoading && !eventsError && featuredEvents.length === 0 && (
+          <p>No approved events yet.</p>
+        )}
+
         <div className={styles.eventsGrid}>
-          {events.map((event) => (
-            <article className={styles.eventCard} key={event.title}>
-              <div className={styles.eventImage}>
-                <img src={event.image} alt={event.title} />
+          {featuredEvents.map((event, index) => {
+            const colors = ["purple", "orange", "blue"];
+            const color = colors[index % colors.length];
 
-                <span className={`${styles.eventTag} ${styles[event.color]}`}>
-                  {event.category}
-                </span>
+            return (
+              <article className={styles.eventCard} key={event.id}>
+                <div className={styles.eventImage}>
+                  <img
+                    src={event.image_url || "/img/event-1.jpg"}
+                    alt={event.title}
+                  />
 
-                <button
-                  className={styles.favorite}
-                  aria-label="Add to favorites"
-                >
-                  ♡
-                </button>
-              </div>
+                  <span className={`${styles.eventTag} ${styles[color]}`}>
+                    {event.category}
+                  </span>
 
-              <div className={styles.eventInfo}>
-                <span className={styles.eventDate}>
-                  <CalendarDays size={15} />
-                  {event.date}
-                </span>
-
-                <h3>{event.title}</h3>
-
-                <p className={styles.eventLocation}>
-                  <MapPin size={15} />
-                  {event.location}
-                </p>
-
-                <div className={styles.eventBottom}>
-                  <strong>{event.price}</strong>
-                  <Link to="/events" aria-label={`Explore ${event.title}`}>
-                    <ArrowUpRight size={19} />
-                  </Link>
+                  <button
+                    type="button"
+                    className={styles.favorite}
+                    aria-label="Toggle favorite"
+                    onClick={() => toggleFavorite(event.id)}
+                  >
+                    <Heart
+                      size={19}
+                      fill={isFavorite(event.id) ? "currentColor" : "none"}
+                    />
+                  </button>
                 </div>
-              </div>
-            </article>
-          ))}
+
+                <div className={styles.eventInfo}>
+                  <span className={styles.eventDate}>
+                    <CalendarDays size={15} />
+                    {formatDate(event.event_date)}
+                  </span>
+
+                  <h3>{event.title}</h3>
+
+                  <p className={styles.eventLocation}>
+                    <MapPin size={15} />
+                    {event.venue || event.address || "Kyrgyzstan"}
+                  </p>
+
+                  <div className={styles.eventBottom}>
+                    <strong>
+                      {Number(event.price) === 0
+                        ? "Free"
+                        : `From ${Number(event.price).toLocaleString()} сом`}
+                    </strong>
+
+                    <Link
+                      to={`/events/${event.id}`}
+                      aria-label={`Explore ${event.title}`}
+                    >
+                      <ArrowUpRight size={19} />
+                    </Link>
+                  </div>
+                </div>
+              </article>
+            );
+          })}
         </div>
       </section>
 
@@ -238,6 +287,7 @@ const Home = () => {
 
         <div className={styles.bannerContent}>
           <span className={styles.sectionLabel}>FOR EVENT ORGANIZERS</span>
+
           <h2>
             Your event deserves
             <br />

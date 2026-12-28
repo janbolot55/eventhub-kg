@@ -1,109 +1,154 @@
+import { useEffect, useState } from "react";
 import {
   Users,
   CalendarDays,
-  Ticket,
-  Wallet,
-  ArrowUpRight,
-  ArrowDownRight,
-  MoreHorizontal,
-  Activity,
   Clock,
   CheckCircle2,
+  Activity,
+  RefreshCw,
 } from "lucide-react";
+
+import { Link } from "react-router-dom";
+import { supabase } from "../../pages/services/supabase/SupabaseClient"
 
 import styles from "./AdminDashboard.module.scss";
 
-const stats = [
-  {
-    title: "Total Users",
-    value: "12,840",
-    change: "+12.8%",
-    positive: true,
-    icon: Users,
-  },
-  {
-    title: "Total Events",
-    value: "486",
-    change: "+8.2%",
-    positive: true,
-    icon: CalendarDays,
-  },
-  {
-    title: "Total Bookings",
-    value: "8,294",
-    change: "+18.4%",
-    positive: true,
-    icon: Ticket,
-  },
-  {
-    title: "Total Revenue",
-    value: "₸ 2.4M",
-    change: "-2.4%",
-    positive: false,
-    icon: Wallet,
-  },
-];
-
-const recentEvents = [
-  {
-    id: 1,
-    name: "Mountain Music Festival",
-    organizer: "Event Pro KG",
-    date: "Dec 24, 2026",
-    status: "Published",
-    category: "Music",
-  },
-  {
-    id: 2,
-    name: "Night of Champions",
-    organizer: "Sport Arena",
-    date: "Dec 28, 2026",
-    status: "Pending",
-    category: "Sports",
-  },
-  {
-    id: 3,
-    name: "Art Space Exhibition",
-    organizer: "Creative Studio",
-    date: "Jan 05, 2027",
-    status: "Published",
-    category: "Art",
-  },
-  {
-    id: 4,
-    name: "New Year Concert",
-    organizer: "Bishkek Events",
-    date: "Dec 31, 2026",
-    status: "Rejected",
-    category: "Concert",
-  },
-];
-
-const recentUsers = [
-  {
-    id: 1,
-    name: "Aibek Ulanov",
-    email: "aibek@gmail.com",
-    role: "Organizer",
-    status: "Active",
-  },
-  {
-    id: 2,
-    name: "Mira Asanova",
-    email: "mira@gmail.com",
-    role: "Customer",
-    status: "Active",
-  },
-  {
-    id: 3,
-    name: "Daniel Smith",
-    email: "daniel@gmail.com",
-    role: "Customer",
-    status: "Pending",
-  },
-];
-
 const AdminDashboard = () => {
+  const [stats, setStats] = useState({
+    users: 0,
+    events: 0,
+    pending: 0,
+    published: 0,
+  });
+
+  const [recentEvents, setRecentEvents] = useState([]);
+  const [recentUsers, setRecentUsers] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+
+  const loadDashboard = async () => {
+    setLoading(true);
+    setError("");
+
+    try {
+      const [
+        usersCount,
+        eventsCount,
+        pendingCount,
+        publishedCount,
+        eventsResult,
+        usersResult,
+      ] = await Promise.all([
+        supabase.from("profiles").select("*", { count: "exact", head: true }),
+
+        supabase.from("events").select("*", { count: "exact", head: true }),
+
+        supabase
+          .from("events")
+          .select("*", { count: "exact", head: true })
+          .eq("status", "pending"),
+
+        supabase
+          .from("events")
+          .select("*", { count: "exact", head: true })
+          .eq("status", "approved"),
+
+        supabase
+          .from("events")
+          .select("*")
+          .order("created_at", { ascending: false })
+          .limit(5),
+
+        supabase
+          .from("profiles")
+          .select("*")
+          .order("created_at", { ascending: false })
+          .limit(5),
+      ]);
+
+      const results = [
+        usersCount,
+        eventsCount,
+        pendingCount,
+        publishedCount,
+        eventsResult,
+        usersResult,
+      ];
+
+      const failed = results.find((result) => result.error);
+
+      if (failed) {
+        throw failed.error;
+      }
+
+      setStats({
+        users: usersCount.count ?? 0,
+        events: eventsCount.count ?? 0,
+        pending: pendingCount.count ?? 0,
+        published: publishedCount.count ?? 0,
+      });
+
+      setRecentEvents(eventsResult.data ?? []);
+      setRecentUsers(usersResult.data ?? []);
+    } catch (err) {
+      console.error("Dashboard error:", err);
+      setError(err.message || "Failed to load dashboard");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    loadDashboard();
+  }, []);
+
+  const cards = [
+    {
+      title: "Total Users",
+      value: stats.users,
+      icon: Users,
+    },
+    {
+      title: "Total Events",
+      value: stats.events,
+      icon: CalendarDays,
+    },
+    {
+      title: "Pending Events",
+      value: stats.pending,
+      icon: Clock,
+    },
+    {
+      title: "Published Events",
+      value: stats.published,
+      icon: CheckCircle2,
+    },
+  ];
+
+  const currentDate = new Date().toLocaleDateString("en-US", {
+    month: "long",
+    year: "numeric",
+  });
+
+  const formatDate = (date) => {
+    if (!date) return "—";
+
+    return new Date(date).toLocaleDateString("en-US", {
+      day: "2-digit",
+      month: "short",
+      year: "numeric",
+    });
+  };
+
+  const getStatus = (status) => {
+    if (status === "approved") return "Published";
+    if (status === "pending") return "Pending";
+    if (status === "rejected") return "Rejected";
+    if (status === "draft") return "Draft";
+
+    return status || "Draft";
+  };
+
   return (
     <section className={styles.dashboard}>
       <div className={styles.pageHeader}>
@@ -115,12 +160,22 @@ const AdminDashboard = () => {
 
         <div className={styles.date}>
           <Clock size={16} />
-          <span>December 2026</span>
+          <span>{currentDate}</span>
         </div>
       </div>
 
+      {error && (
+        <div className={styles.error}>
+          <span>{error}</span>
+
+          <button type="button" onClick={loadDashboard}>
+            Retry
+          </button>
+        </div>
+      )}
+
       <div className={styles.statsGrid}>
-        {stats.map((item) => {
+        {cards.map((item) => {
           const Icon = item.icon;
 
           return (
@@ -129,29 +184,14 @@ const AdminDashboard = () => {
                 <div className={styles.statIcon}>
                   <Icon size={21} />
                 </div>
-
-                <button type="button" className={styles.moreButton}>
-                  <MoreHorizontal size={20} />
-                </button>
               </div>
 
               <p className={styles.statTitle}>{item.title}</p>
-              <h2>{item.value}</h2>
+
+              <h2>{loading ? "..." : item.value}</h2>
 
               <div className={styles.statChange}>
-                {item.positive ? (
-                  <ArrowUpRight size={15} />
-                ) : (
-                  <ArrowDownRight size={15} />
-                )}
-
-                <span
-                  className={item.positive ? styles.positive : styles.negative}
-                >
-                  {item.change}
-                </span>
-
-                <span>vs last month</span>
+                <span className={styles.positive}>Live data</span>
               </div>
             </article>
           );
@@ -166,9 +206,9 @@ const AdminDashboard = () => {
               <p>Latest events created on the platform</p>
             </div>
 
-            <button type="button" className={styles.viewButton}>
+            <Link to="/admin/events" className={styles.viewButton}>
               View all
-            </button>
+            </Link>
           </div>
 
           <div className={styles.tableWrapper}>
@@ -176,41 +216,53 @@ const AdminDashboard = () => {
               <thead>
                 <tr>
                   <th>EVENT</th>
-                  <th>ORGANIZER</th>
+                  <th>CATEGORY</th>
                   <th>DATE</th>
                   <th>STATUS</th>
                 </tr>
               </thead>
 
               <tbody>
-                {recentEvents.map((event) => (
-                  <tr key={event.id}>
-                    <td>
-                      <div className={styles.eventName}>
-                        <span className={styles.eventIcon}>
-                          <CalendarDays size={17} />
-                        </span>
-                        <div>
-                          <strong>{event.name}</strong>
-                          <small>{event.category}</small>
+                {recentEvents.map((event) => {
+                  const status = getStatus(event.status);
+
+                  return (
+                    <tr key={event.id}>
+                      <td>
+                        <div className={styles.eventName}>
+                          <span className={styles.eventIcon}>
+                            <CalendarDays size={17} />
+                          </span>
+
+                          <div>
+                            <strong>{event.title}</strong>
+                            <small>{event.venue || "—"}</small>
+                          </div>
                         </div>
-                      </div>
-                    </td>
-                    <td>{event.organizer}</td>
-                    <td>{event.date}</td>
-                    <td>
-                      <span
-                        className={`${styles.status} ${
-                          styles[event.status.toLowerCase()]
-                        }`}
-                      >
-                        {event.status}
-                      </span>
-                    </td>
-                  </tr>
-                ))}
+                      </td>
+
+                      <td>{event.category || "—"}</td>
+
+                      <td>{formatDate(event.event_date)}</td>
+
+                      <td>
+                        <span
+                          className={`${styles.status} ${
+                            styles[status.toLowerCase()]
+                          }`}
+                        >
+                          {status}
+                        </span>
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
+
+            {!loading && recentEvents.length === 0 && (
+              <p className={styles.empty}>No events found.</p>
+            )}
           </div>
         </section>
 
@@ -221,35 +273,36 @@ const AdminDashboard = () => {
               <p>Newly registered accounts</p>
             </div>
 
-            <button type="button" className={styles.viewButton}>
+            <Link to="/admin/users" className={styles.viewButton}>
               View all
-            </button>
+            </Link>
           </div>
 
           <div className={styles.usersList}>
-            {recentUsers.map((user) => (
-              <div className={styles.userItem} key={user.id}>
-                <div className={styles.userAvatar}>{user.name.charAt(0)}</div>
+            {recentUsers.map((user) => {
+              const name = user.full_name || "User";
 
-                <div className={styles.userInfo}>
-                  <strong>{user.name}</strong>
-                  <small>{user.email}</small>
-                </div>
+              return (
+                <div className={styles.userItem} key={user.id}>
+                  <div className={styles.userAvatar}>
+                    {name.charAt(0).toUpperCase()}
+                  </div>
 
-                <div className={styles.userMeta}>
-                  <span>{user.role}</span>
-                  <small
-                    className={
-                      user.status === "Active"
-                        ? styles.userActive
-                        : styles.userPending
-                    }
-                  >
-                    {user.status}
-                  </small>
+                  <div className={styles.userInfo}>
+                    <strong>{name}</strong>
+                    <small>{formatDate(user.created_at)}</small>
+                  </div>
+
+                  <div className={styles.userMeta}>
+                    <span>{user.role || "customer"}</span>
+                  </div>
                 </div>
-              </div>
-            ))}
+              );
+            })}
+
+            {!loading && recentUsers.length === 0 && (
+              <p className={styles.empty}>No users found.</p>
+            )}
           </div>
         </section>
       </div>
@@ -260,13 +313,24 @@ const AdminDashboard = () => {
         </div>
 
         <div>
-          <h3>Platform is running smoothly</h3>
+          <h3>Platform Activity</h3>
+
           <p>
-            All systems are operational. Your platform activity is looking good.
+            {loading
+              ? "Loading platform data..."
+              : `${stats.pending} events are waiting for moderation.`}
           </p>
         </div>
 
-        <CheckCircle2 size={22} className={styles.checkIcon} />
+        <button
+          type="button"
+          className={styles.refreshButton}
+          onClick={loadDashboard}
+          disabled={loading}
+        >
+          <RefreshCw size={17} />
+          Refresh
+        </button>
       </section>
     </section>
   );

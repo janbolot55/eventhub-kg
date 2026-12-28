@@ -1,130 +1,201 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   Search,
   Users,
   UserCheck,
-  UserX,
   ShieldCheck,
-  MoreVertical,
-  Mail,
   CalendarDays,
-  Plus,
+  RefreshCw,
+  UserRound,
 } from "lucide-react";
+
+import { supabase } from "../../../pages/services/supabase/SupabaseClient";
 import styles from "./AdminUsers.module.scss";
 
-const initialUsers = [
-  {
-    id: 1,
-    name: "Alex Morgan",
-    email: "alex@example.com",
-    role: "Organizer",
-    status: "Active",
-    joined: "Dec 10, 2026",
-    initials: "AM",
-  },
-  {
-    id: 2,
-    name: "Sophia Wilson",
-    email: "sophia@example.com",
-    role: "Customer",
-    status: "Active",
-    joined: "Dec 08, 2026",
-    initials: "SW",
-  },
-  {
-    id: 3,
-    name: "Daniel Brown",
-    email: "daniel@example.com",
-    role: "Organizer",
-    status: "Pending",
-    joined: "Dec 05, 2026",
-    initials: "DB",
-  },
-  {
-    id: 4,
-    name: "Emily Davis",
-    email: "emily@example.com",
-    role: "Customer",
-    status: "Blocked",
-    joined: "Dec 01, 2026",
-    initials: "ED",
-  },
-  {
-    id: 5,
-    name: "James Miller",
-    email: "james@example.com",
-    role: "Admin",
-    status: "Active",
-    joined: "Nov 28, 2026",
-    initials: "JM",
-  },
-];
-
 const AdminUsers = () => {
+  const [users, setUsers] = useState([]);
   const [search, setSearch] = useState("");
-  const [filter, setFilter] = useState("All");
+  const [filter, setFilter] = useState("all");
+  const [sort, setSort] = useState("newest");
 
-  const filteredUsers = initialUsers.filter((user) => {
-    const matchesSearch =
-      user.name.toLowerCase().includes(search.toLowerCase()) ||
-      user.email.toLowerCase().includes(search.toLowerCase());
+  const [loading, setLoading] = useState(true);
+  const [updating, setUpdating] = useState(null);
+  const [error, setError] = useState("");
 
-    const matchesFilter = filter === "All" || user.status === filter;
+  // LOAD USERS
+  const loadUsers = async () => {
+    setLoading(true);
+    setError("");
 
-    return matchesSearch && matchesFilter;
-  });
+    try {
+      const { data, error } = await supabase
+        .from("profiles")
+        .select("*")
+        .order("created_at", { ascending: false });
+
+      if (error) throw error;
+
+      setUsers(data ?? []);
+    } catch (err) {
+      console.error("Users error:", err);
+      setError(err.message || "Failed to load users");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    loadUsers();
+  }, []);
+
+  // UPDATE ROLE
+  const updateRole = async (id, role) => {
+    setUpdating(id);
+    setError("");
+
+    try {
+      const { data, error } = await supabase
+        .from("profiles")
+        .update({ role })
+        .eq("id", id)
+        .select()
+        .single();
+
+      if (error) throw error;
+
+      setUsers((prev) => prev.map((user) => (user.id === id ? data : user)));
+    } catch (err) {
+      console.error("Role update error:", err);
+      setError(err.message || "Failed to update role");
+    } finally {
+      setUpdating(null);
+    }
+  };
+
+  // SEARCH + FILTER + SORT
+  const filteredUsers = users
+    .filter((user) => {
+      const name = (user.full_name || "").toLowerCase();
+      const email = (user.email || "").toLowerCase();
+      const query = search.trim().toLowerCase();
+
+      const matchesSearch = name.includes(query) || email.includes(query);
+
+      const matchesRole = filter === "all" || user.role === filter;
+
+      return matchesSearch && matchesRole;
+    })
+    .sort((a, b) => {
+      switch (sort) {
+        case "newest":
+          return new Date(b.created_at || 0) - new Date(a.created_at || 0);
+
+        case "oldest":
+          return new Date(a.created_at || 0) - new Date(b.created_at || 0);
+
+        case "az":
+          return (a.full_name || "").localeCompare(b.full_name || "");
+
+        case "za":
+          return (b.full_name || "").localeCompare(a.full_name || "");
+
+        default:
+          return 0;
+      }
+    });
+
+  // STATISTICS
+  const stats = [
+    {
+      title: "Total Users",
+      value: users.length,
+      description: "All registered users",
+      icon: Users,
+    },
+    {
+      title: "Customers",
+      value: users.filter((u) => u.role === "customer").length,
+      description: "Regular accounts",
+      icon: UserCheck,
+    },
+    {
+      title: "Organizers",
+      value: users.filter((u) => u.role === "organizer").length,
+      description: "Event organizers",
+      icon: UserRound,
+    },
+    {
+      title: "Admins",
+      value: users.filter((u) => u.role === "admin").length,
+      description: "Platform administrators",
+      icon: ShieldCheck,
+    },
+  ];
+
+  // GET INITIALS
+  const getInitials = (name) => {
+    return (name || "User")
+      .trim()
+      .split(/\s+/)
+      .slice(0, 2)
+      .map((word) => word[0] || "")
+      .join("")
+      .toUpperCase();
+  };
+
+  // FORMAT DATE
+  const formatDate = (date) => {
+    if (!date) return "—";
+
+    return new Date(date).toLocaleDateString("en-US", {
+      month: "short",
+      day: "2-digit",
+      year: "numeric",
+    });
+  };
 
   return (
     <div className={styles.page}>
       <div className={styles.heading}>
         <div>
           <span className={styles.eyebrow}>USER MANAGEMENT</span>
+
           <h1>Users</h1>
-          <p>Manage platform users, roles and account access.</p>
+
+          <p>Manage platform users and account roles.</p>
         </div>
 
-        <button className={styles.addButton}>
-          <Plus size={18} />
-          Add User
+        <button
+          type="button"
+          className={styles.addButton}
+          onClick={loadUsers}
+          disabled={loading}
+        >
+          <RefreshCw size={18} />
+          Refresh
         </button>
       </div>
 
+      {error && <div className={styles.error}>{error}</div>}
+
       <div className={styles.stats}>
-        <div className={styles.statCard}>
-          <div className={styles.statIcon}>
-            <Users />
-          </div>
-          <span>Total Users</span>
-          <strong>2,450</strong>
-          <small>All registered users</small>
-        </div>
+        {stats.map((item) => {
+          const Icon = item.icon;
 
-        <div className={styles.statCard}>
-          <div className={styles.statIcon}>
-            <UserCheck />
-          </div>
-          <span>Active Users</span>
-          <strong>2,180</strong>
-          <small>Accounts active</small>
-        </div>
+          return (
+            <div className={styles.statCard} key={item.title}>
+              <div className={styles.statIcon}>
+                <Icon size={22} />
+              </div>
 
-        <div className={styles.statCard}>
-          <div className={styles.statIcon}>
-            <ShieldCheck />
-          </div>
-          <span>Pending</span>
-          <strong>185</strong>
-          <small>Waiting for approval</small>
-        </div>
+              <span>{item.title}</span>
 
-        <div className={styles.statCard}>
-          <div className={styles.statIcon}>
-            <UserX />
-          </div>
-          <span>Blocked</span>
-          <strong>85</strong>
-          <small>Restricted accounts</small>
-        </div>
+              <strong>{loading ? "..." : item.value}</strong>
+
+              <small>{item.description}</small>
+            </div>
+          );
+        })}
       </div>
 
       <section className={styles.tableSection}>
@@ -135,9 +206,12 @@ const AdminUsers = () => {
           </div>
         </div>
 
+        {/* TOOLBAR */}
+
         <div className={styles.toolbar}>
           <div className={styles.search}>
             <Search size={18} />
+
             <input
               type="text"
               placeholder="Search by name or email..."
@@ -146,13 +220,26 @@ const AdminUsers = () => {
             />
           </div>
 
+          {/* ROLE FILTER */}
+
           <select value={filter} onChange={(e) => setFilter(e.target.value)}>
-            <option value="All">All Status</option>
-            <option value="Active">Active</option>
-            <option value="Pending">Pending</option>
-            <option value="Blocked">Blocked</option>
+            <option value="all">All Roles</option>
+            <option value="customer">Customer</option>
+            <option value="organizer">Organizer</option>
+            <option value="admin">Admin</option>
+          </select>
+
+          {/* SORT */}
+
+          <select value={sort} onChange={(e) => setSort(e.target.value)}>
+            <option value="newest">Newest first</option>
+            <option value="oldest">Oldest first</option>
+            <option value="az">Name A–Z</option>
+            <option value="za">Name Z–A</option>
           </select>
         </div>
+
+        {/* USERS TABLE */}
 
         <div className={styles.tableWrapper}>
           <table>
@@ -161,59 +248,67 @@ const AdminUsers = () => {
                 <th>User</th>
                 <th>Role</th>
                 <th>Joined Date</th>
-                <th>Status</th>
-                <th>Action</th>
+                <th>Change Role</th>
               </tr>
             </thead>
 
             <tbody>
-              {filteredUsers.map((user) => (
-                <tr key={user.id}>
-                  <td>
-                    <div className={styles.userInfo}>
-                      <div className={styles.avatar}>{user.initials}</div>
-                      <div>
-                        <strong>{user.name}</strong>
-                        <span>
-                          <Mail size={13} /> {user.email}
-                        </span>
+              {!loading &&
+                filteredUsers.map((user) => (
+                  <tr key={user.id}>
+                    <td>
+                      <div className={styles.userInfo}>
+                        <div className={styles.avatar}>
+                          {getInitials(user.full_name)}
+                        </div>
+
+                        <div>
+                          <strong>{user.full_name || "User"}</strong>
+
+                          <span>{user.email || "—"}</span>
+                        </div>
                       </div>
-                    </div>
-                  </td>
+                    </td>
 
-                  <td>
-                    <span className={styles.role}>{user.role}</span>
-                  </td>
+                    <td>
+                      <span className={styles.role}>
+                        {user.role || "customer"}
+                      </span>
+                    </td>
 
-                  <td>
-                    <span className={styles.date}>
-                      <CalendarDays size={14} />
-                      {user.joined}
-                    </span>
-                  </td>
+                    <td>
+                      <span className={styles.date}>
+                        <CalendarDays size={14} />
+                        {formatDate(user.created_at)}
+                      </span>
+                    </td>
 
-                  <td>
-                    <span
-                      className={`${styles.status} ${styles[user.status.toLowerCase()]}`}
-                    >
-                      {user.status}
-                    </span>
-                  </td>
+                    <td>
+                      <select
+                        className={styles.roleSelect}
+                        value={user.role || "customer"}
+                        disabled={updating === user.id}
+                        onChange={(e) => updateRole(user.id, e.target.value)}
+                      >
+                        <option value="customer">Customer</option>
+                        <option value="organizer">Organizer</option>
+                        <option value="admin">Admin</option>
+                      </select>
+                    </td>
+                  </tr>
+                ))}
 
-                  <td>
-                    <button
-                      className={styles.actionButton}
-                      aria-label={`Actions for ${user.name}`}
-                    >
-                      <MoreVertical size={19} />
-                    </button>
+              {loading && (
+                <tr>
+                  <td colSpan={4} className={styles.empty}>
+                    Loading users...
                   </td>
                 </tr>
-              ))}
+              )}
 
-              {filteredUsers.length === 0 && (
+              {!loading && filteredUsers.length === 0 && (
                 <tr>
-                  <td colSpan="5" className={styles.empty}>
+                  <td colSpan={4} className={styles.empty}>
                     No users found.
                   </td>
                 </tr>
@@ -223,7 +318,7 @@ const AdminUsers = () => {
         </div>
 
         <div className={styles.tableFooter}>
-          Showing {filteredUsers.length} of {initialUsers.length} users
+          Showing {filteredUsers.length} of {users.length} users
         </div>
       </section>
     </div>

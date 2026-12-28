@@ -1,5 +1,11 @@
+import {
+  createContext,
+  useContext,
+  useState,
+  useEffect,
+  useCallback,
+} from "react";
 
-import { createContext, useContext, useState, useEffect } from "react";
 import { supabase } from "../../pages/services/supabase/SupabaseClient";
 
 const MainContext = createContext(null);
@@ -14,6 +20,11 @@ export function MainProvider({ children }) {
   const [profile, setProfile] = useState(null);
   const [profileLoading, setProfileLoading] = useState(true);
 
+  // EVENTS
+  const [events, setEvents] = useState([]);
+  const [eventsLoading, setEventsLoading] = useState(true);
+  const [eventsError, setEventsError] = useState(null);
+
   // FILTERS
   const [city, setCity] = useState("all");
   const [selectedCategory, setSelectedCategory] = useState("All");
@@ -25,9 +36,44 @@ export function MainProvider({ children }) {
 
   // FAVORITES
   const [favorites, setFavorites] = useState(() => {
-    const savedFavorites = localStorage.getItem("eventhub-favorites");
-    return savedFavorites ? JSON.parse(savedFavorites) : [];
+    try {
+      const saved = JSON.parse(
+        localStorage.getItem("eventhub-favorites") || "[]",
+      );
+
+      return Array.isArray(saved) ? saved : [];
+    } catch {
+      return [];
+    }
   });
+
+  // GET APPROVED EVENTS
+  const fetchEvents = useCallback(async () => {
+    setEventsLoading(true);
+    setEventsError(null);
+
+    try {
+      const { data, error } = await supabase
+        .from("events")
+        .select("*")
+        .eq("status", "approved")
+        .order("event_date", { ascending: true });
+
+      if (error) throw error;
+
+      setEvents(data ?? []);
+    } catch (error) {
+      console.error("Events error:", error.message);
+      setEventsError(error.message);
+      setEvents([]);
+    } finally {
+      setEventsLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    fetchEvents();
+  }, [fetchEvents]);
 
   // CITY
   function changeCity(newCity) {
@@ -42,13 +88,13 @@ export function MainProvider({ children }) {
   // FAVORITES
   function toggleFavorite(eventId) {
     setFavorites((prev) => {
-      const exists = prev.includes(String(eventId));
+      const id = String(eventId);
 
-      if (exists) {
-        return prev.filter((id) => id !== String(eventId));
+      if (prev.includes(id)) {
+        return prev.filter((item) => item !== id);
       }
 
-      return [...prev, String(eventId)];
+      return [...prev, id];
     });
   }
 
@@ -71,37 +117,24 @@ export function MainProvider({ children }) {
     setSelectedEventType("all");
   }
 
-  // GET PROFILE FROM SUPABASE
-  async function getProfile(userId) {
-    const { data, error } = await supabase
-      .from("profiles")
-      .select("*")
-      .eq("id", userId)
-      .single();
-
-    if (error) {
-      console.error("Profile error:", error.message);
-      setProfile(null);
-      return;
-    }
-
-    setProfile(data);
-  }
-
   // AUTH SESSION
   useEffect(() => {
+    let active = true;
+
     async function getCurrentSession() {
       try {
         const { data, error } = await supabase.auth.getSession();
 
         if (error) throw error;
 
+        if (!active) return;
+
         setSession(data.session);
         setUser(data.session?.user ?? null);
       } catch (error) {
         console.error("Session error:", error.message);
       } finally {
-        setAuthLoading(false);
+        if (active) setAuthLoading(false);
       }
     }
 
@@ -110,18 +143,20 @@ export function MainProvider({ children }) {
     const {
       data: { subscription },
     } = supabase.auth.onAuthStateChange((event, newSession) => {
-      console.log("Auth event:", event);
+      if (!active) return;
 
       setSession(newSession);
       setUser(newSession?.user ?? null);
+      setAuthLoading(false);
     });
 
     return () => {
+      active = false;
       subscription.unsubscribe();
     };
   }, []);
 
-  // LOAD PROFILE WHEN USER CHANGES
+  // LOAD PROFILE
   useEffect(() => {
     let active = true;
 
@@ -134,22 +169,23 @@ export function MainProvider({ children }) {
 
       setProfileLoading(true);
 
-      const { data, error } = await supabase
-        .from("profiles")
-        .select("*")
-        .eq("id", user.id)
-        .single();
+      try {
+        const { data, error } = await supabase
+          .from("profiles")
+          .select("*")
+          .eq("id", user.id)
+          .maybeSingle();
 
-      if (!active) return;
+        if (error) throw error;
 
-      if (error) {
+        if (active) setProfile(data);
+      } catch (error) {
         console.error("Profile error:", error.message);
-        setProfile(null);
-      } else {
-        setProfile(data);
-      }
 
-      setProfileLoading(false);
+        if (active) setProfile(null);
+      } finally {
+        if (active) setProfileLoading(false);
+      }
     }
 
     loadProfile();
@@ -166,7 +202,10 @@ export function MainProvider({ children }) {
 
       if (error) throw error;
 
+      setUser(null);
+      setSession(null);
       setProfile(null);
+
       return true;
     } catch (error) {
       console.error("Logout error:", error.message);
@@ -185,23 +224,36 @@ export function MainProvider({ children }) {
     profile,
     profileLoading,
 
+    // EVENTS
+    events,
+    eventsLoading,
+    eventsError,
+    fetchEvents,
+
     // FILTERS
     city,
     setCity,
     changeCity,
+
     selectedCategory,
     setSelectedCategory,
     changeCategory,
+
     searchQuery,
     setSearchQuery,
+
     selectedDate,
     setSelectedDate,
+
     minPrice,
     setMinPrice,
+
     maxPrice,
     setMaxPrice,
+
     selectedEventType,
     setSelectedEventType,
+
     resetFilters,
 
     // FAVORITES
@@ -210,11 +262,7 @@ export function MainProvider({ children }) {
     isFavorite,
   };
 
-  return (
-    <MainContext.Provider value={value}>
-      {children}
-    </MainContext.Provider>
-  );
+  return <MainContext.Provider value={value}>{children}</MainContext.Provider>;
 }
 
 export function useMain() {

@@ -1,5 +1,6 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { Link } from "react-router-dom";
+
 import {
   Search,
   SlidersHorizontal,
@@ -7,6 +8,8 @@ import {
   MapPin,
   ArrowUpRight,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   Music2,
   Trophy,
   Palette,
@@ -17,7 +20,8 @@ import {
 import styles from "./Events.module.scss";
 import { useMain } from "../../app/provider/MainProvider";
 import { cities } from "../../shared/data/cities";
-import { events } from "../../shared/data/events";
+
+const ITEMS_PER_PAGE = 6;
 
 const categories = [
   { name: "All Events", icon: Ticket },
@@ -69,35 +73,66 @@ const normalizeText = (value = "") =>
 
 const Events = () => {
   const {
+    events,
+    eventsLoading,
+    eventsError,
+    fetchEvents,
+
     city,
     changeCity,
+
     selectedCategory,
     changeCategory,
+
     searchQuery,
     setSearchQuery,
+
     selectedDate,
     setSelectedDate,
+
     minPrice,
     setMinPrice,
+
     maxPrice,
     setMaxPrice,
+
     selectedEventType,
     setSelectedEventType,
+
     resetFilters,
   } = useMain();
 
   const [sortBy, setSortBy] = useState("recommended");
+  const [currentPage, setCurrentPage] = useState(1);
 
-  // 1. FILTER EVENTS
+  // RESET PAGE WHEN FILTERS CHANGE
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [
+    city,
+    selectedCategory,
+    searchQuery,
+    selectedDate,
+    minPrice,
+    maxPrice,
+    selectedEventType,
+    sortBy,
+  ]);
+
+  // FILTER EVENTS
   const filteredEvents = events.filter((event) => {
     const query = normalizeText(searchQuery);
 
+    const eventCity = normalizeText(
+      event.city_id || event.city || event.cityId || "",
+    );
+
     const searchableText = normalizeText(
-      `${event.title} ${event.category} ${event.location} ${event.venue} ${
-        event.organizer
-      } ${categoryTranslations[event.category] || ""} ${
-        cityTranslations[event.cityId] || ""
-      }`,
+      `${event.title} ${event.category}
+      ${event.venue} ${event.address}
+      ${event.description}
+      ${categoryTranslations[event.category] || ""}
+      ${cityTranslations[eventCity] || ""}`,
     );
 
     const searchWords = query.split(" ");
@@ -110,25 +145,34 @@ const Events = () => {
         return (
           searchableText.includes(word) ||
           (synonym &&
-            synonym
-              .split(" ")
-              .some((synonymWord) => searchableText.includes(synonymWord)))
+            synonym.split(" ").some((item) => searchableText.includes(item)))
         );
       });
 
     const matchesCategory =
-      selectedCategory === "All" || event.category === selectedCategory;
+      selectedCategory === "All" ||
+      normalizeText(event.category) === normalizeText(selectedCategory);
 
-    const matchesCity = city === "all" || event.cityId === city;
+    const matchesCity =
+      city === "all" ||
+      eventCity === normalizeText(city) ||
+      normalizeText(`${event.venue} ${event.address}`).includes(
+        normalizeText(city),
+      ) ||
+      normalizeText(`${event.venue} ${event.address}`).includes(
+        normalizeText(cityTranslations[city]?.split(" ")[0]),
+      );
 
-    const matchesDate = !selectedDate || event.date === selectedDate;
+    const matchesDate = !selectedDate || event.event_date === selectedDate;
 
-    const matchesPrice = event.price >= minPrice && event.price <= maxPrice;
+    const price = Number(event.price ?? 0);
+
+    const matchesPrice = price >= minPrice && price <= maxPrice;
 
     const matchesEventType =
       selectedEventType === "all" ||
-      (selectedEventType === "free" && event.price === 0) ||
-      (selectedEventType === "paid" && event.price > 0);
+      (selectedEventType === "free" && price === 0) ||
+      (selectedEventType === "paid" && price > 0);
 
     return (
       matchesSearch &&
@@ -140,37 +184,61 @@ const Events = () => {
     );
   });
 
-  // 2. SORT EVENTS
+  // SORT EVENTS
   const sortedEvents = [...filteredEvents].sort((a, b) => {
     switch (sortBy) {
       case "date-asc":
-        return a.date.localeCompare(b.date);
+        return (a.event_date || "").localeCompare(b.event_date || "");
 
       case "date-desc":
-        return b.date.localeCompare(a.date);
+        return (b.event_date || "").localeCompare(a.event_date || "");
 
       case "price-asc":
-        return a.price - b.price;
+        return Number(a.price) - Number(b.price);
 
       case "price-desc":
-        return b.price - a.price;
+        return Number(b.price) - Number(a.price);
 
       case "name-asc":
         return a.title.localeCompare(b.title);
 
       default:
-        return Number(a.id) - Number(b.id);
+        return 0;
     }
   });
 
-  // 3. PRICE RANGE
+  // PAGINATION
+  const totalPages = Math.ceil(sortedEvents.length / ITEMS_PER_PAGE);
+
+  const safePage = Math.min(currentPage, Math.max(1, totalPages));
+
+  const startIndex = (safePage - 1) * ITEMS_PER_PAGE;
+
+  const currentEvents = sortedEvents.slice(
+    startIndex,
+    startIndex + ITEMS_PER_PAGE,
+  );
+
+  const changePage = (page) => {
+    if (page < 1 || page > totalPages) return;
+
+    setCurrentPage(page);
+
+    document.getElementById("events-results")?.scrollIntoView({
+      behavior: "smooth",
+      block: "start",
+    });
+  };
+
+  // PRICE RANGE
   const minPercent = (minPrice / 10000) * 100;
   const maxPercent = (maxPrice / 10000) * 100;
 
-  // 4. RESET FILTERS
+  // RESET FILTERS
   const handleReset = () => {
     resetFilters();
     setSortBy("recommended");
+    setCurrentPage(1);
   };
 
   return (
@@ -253,11 +321,11 @@ const Events = () => {
           <button
             type="button"
             className={styles.searchButton}
-            onClick={() => {
+            onClick={() =>
               document
-                .querySelector(`.${styles.eventContent}`)
-                ?.scrollIntoView({ behavior: "smooth" });
-            }}
+                .getElementById("events-results")
+                ?.scrollIntoView({ behavior: "smooth" })
+            }
           >
             <Search size={18} />
             Search
@@ -326,7 +394,7 @@ const Events = () => {
                     onChange={(e) => {
                       const value = Math.max(0, Number(e.target.value));
 
-                      setMinPrice(Math.min(value, maxPrice, 10000));
+                      setMinPrice(Math.min(value, maxPrice));
                     }}
                   />
                 </label>
@@ -364,9 +432,9 @@ const Events = () => {
                   step="100"
                   value={minPrice}
                   aria-label="Minimum price"
-                  onChange={(e) => {
-                    setMinPrice(Math.min(Number(e.target.value), maxPrice));
-                  }}
+                  onChange={(e) =>
+                    setMinPrice(Math.min(Number(e.target.value), maxPrice))
+                  }
                 />
 
                 <input
@@ -376,9 +444,9 @@ const Events = () => {
                   step="100"
                   value={maxPrice}
                   aria-label="Maximum price"
-                  onChange={(e) => {
-                    setMaxPrice(Math.max(Number(e.target.value), minPrice));
-                  }}
+                  onChange={(e) =>
+                    setMaxPrice(Math.max(Number(e.target.value), minPrice))
+                  }
                 />
               </div>
 
@@ -392,35 +460,22 @@ const Events = () => {
             <div className={styles.filterGroup}>
               <h3>Event type</h3>
 
-              <label className={styles.checkOption}>
-                <input
-                  type="radio"
-                  name="eventType"
-                  checked={selectedEventType === "all"}
-                  onChange={() => setSelectedEventType("all")}
-                />
-                All events
-              </label>
+              {[
+                { value: "all", label: "All events" },
+                { value: "free", label: "Free events" },
+                { value: "paid", label: "Paid events" },
+              ].map((type) => (
+                <label className={styles.checkOption} key={type.value}>
+                  <input
+                    type="radio"
+                    name="eventType"
+                    checked={selectedEventType === type.value}
+                    onChange={() => setSelectedEventType(type.value)}
+                  />
 
-              <label className={styles.checkOption}>
-                <input
-                  type="radio"
-                  name="eventType"
-                  checked={selectedEventType === "free"}
-                  onChange={() => setSelectedEventType("free")}
-                />
-                Free events
-              </label>
-
-              <label className={styles.checkOption}>
-                <input
-                  type="radio"
-                  name="eventType"
-                  checked={selectedEventType === "paid"}
-                  onChange={() => setSelectedEventType("paid")}
-                />
-                Paid events
-              </label>
+                  {type.label}
+                </label>
+              ))}
             </div>
 
             <div className={styles.filterNote}>
@@ -430,10 +485,11 @@ const Events = () => {
           </aside>
 
           {/* EVENTS LIST */}
-          <div className={styles.eventContent}>
+          <div className={styles.eventContent} id="events-results">
             <div className={styles.resultsHeader}>
               <div>
                 <h2>All Events</h2>
+
                 <p>{sortedEvents.length} events found</p>
               </div>
 
@@ -446,10 +502,15 @@ const Events = () => {
                   aria-label="Sort events"
                 >
                   <option value="recommended">Recommended</option>
+
                   <option value="date-asc">Date: earliest</option>
+
                   <option value="date-desc">Date: latest</option>
+
                   <option value="price-asc">Price: low to high</option>
+
                   <option value="price-desc">Price: high to low</option>
+
                   <option value="name-asc">Name: A–Z</option>
                 </select>
 
@@ -457,16 +518,32 @@ const Events = () => {
               </div>
             </div>
 
-            {/* EVENT CARDS */}
-            {sortedEvents.length > 0 ? (
+            {/* LOADING */}
+            {eventsLoading ? (
+              <div className={styles.emptyState}>
+                <h3>Loading events...</h3>
+              </div>
+            ) : eventsError ? (
+              <div className={styles.emptyState}>
+                <h3>Failed to load events</h3>
+
+                <button type="button" onClick={fetchEvents}>
+                  Try again
+                </button>
+              </div>
+            ) : currentEvents.length > 0 ? (
+              /* EVENT CARDS */
               <div className={styles.eventGrid}>
-                {sortedEvents.map((event) => (
+                {currentEvents.map((event) => (
                   <article className={styles.eventCard} key={event.id}>
                     <Link
                       to={`/events/${event.id}`}
                       className={styles.eventImage}
                     >
-                      <img src={event.image} alt={event.title} />
+                      <img
+                        src={event.image_url || "/img/event-1.jpg"}
+                        alt={event.title}
+                      />
 
                       <span className={styles.eventTag}>{event.category}</span>
 
@@ -488,14 +565,17 @@ const Events = () => {
                         <span>
                           <CalendarDays size={15} />
 
-                          {new Date(
-                            `${event.date}T00:00:00`,
-                          ).toLocaleDateString("en-GB")}
+                          {event.event_date
+                            ? new Date(
+                                `${event.event_date}T12:00:00`,
+                              ).toLocaleDateString("en-GB")
+                            : "Date not specified"}
                         </span>
 
                         <span>
                           <MapPin size={15} />
-                          {event.location}
+
+                          {event.venue || event.address || "Kyrgyzstan"}
                         </span>
                       </div>
 
@@ -504,9 +584,9 @@ const Events = () => {
                           <small>From</small>
 
                           <strong>
-                            {event.price === 0
+                            {Number(event.price) === 0
                               ? "Free"
-                              : `${event.price.toLocaleString()} сом`}
+                              : `${Number(event.price).toLocaleString()} сом`}
                           </strong>
                         </div>
 
@@ -536,15 +616,45 @@ const Events = () => {
               </div>
             )}
 
-            {/* PAGINATION PLACEHOLDER */}
-            {sortedEvents.length > 0 && (
+            {/* PAGINATION */}
+            {!eventsLoading && !eventsError && totalPages > 1 && (
               <div className={styles.pagination}>
-                <span className={styles.pageActive}>1</span>
-                <span>2</span>
-                <span>3</span>
-                <span className={styles.pageDots}>...</span>
-                <span>8</span>
-                <span className={styles.nextPage}>Next →</span>
+                <button
+                  type="button"
+                  className={styles.nextPage}
+                  disabled={safePage === 1}
+                  onClick={() => changePage(safePage - 1)}
+                >
+                  <ChevronLeft size={16} />
+                  Previous
+                </button>
+
+                {Array.from(
+                  { length: totalPages },
+                  (_, index) => index + 1,
+                ).map((page) => (
+                  <button
+                    type="button"
+                    key={page}
+                    className={
+                      safePage === page ? styles.pageActive : styles.pageButton
+                    }
+                    aria-current={safePage === page ? "page" : undefined}
+                    onClick={() => changePage(page)}
+                  >
+                    {page}
+                  </button>
+                ))}
+
+                <button
+                  type="button"
+                  className={styles.nextPage}
+                  disabled={safePage === totalPages}
+                  onClick={() => changePage(safePage + 1)}
+                >
+                  Next
+                  <ChevronRight size={16} />
+                </button>
               </div>
             )}
           </div>

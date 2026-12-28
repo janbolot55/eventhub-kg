@@ -1,5 +1,6 @@
 import { Link, useParams, useNavigate } from "react-router-dom";
 import { useMain } from "../../../app/provider/MainProvider";
+
 import {
   ArrowLeft,
   ArrowUpRight,
@@ -14,18 +15,47 @@ import {
 } from "lucide-react";
 
 import styles from "./EventDetails.module.scss";
-import { events } from "../../../shared/data/events";
 
 const EventDetails = () => {
   const { id } = useParams();
   const navigate = useNavigate();
 
+  const {
+    events,
+    eventsLoading,
+    eventsError,
+    fetchEvents,
+    isFavorite,
+    toggleFavorite,
+  } = useMain();
+
   const event = events.find((item) => String(item.id) === String(id));
 
-  const { isFavorite, toggleFavorite } = useMain();
+  // LOADING
+  if (eventsLoading) {
+    return (
+      <main className={styles.notFound}>
+        <h1>Loading event...</h1>
+        <p>Please wait.</p>
+      </main>
+    );
+  }
 
-  const favorite = isFavorite(event.id);
+  // DATABASE ERROR
+  if (eventsError) {
+    return (
+      <main className={styles.notFound}>
+        <h1>Something went wrong</h1>
+        <p>Failed to load event.</p>
 
+        <button type="button" onClick={fetchEvents}>
+          Try again
+        </button>
+      </main>
+    );
+  }
+
+  // EVENT NOT FOUND
   if (!event) {
     return (
       <main className={styles.notFound}>
@@ -40,6 +70,29 @@ const EventDetails = () => {
     );
   }
 
+  // FAVORITES
+  const favorite = isFavorite(event.id);
+
+  // EVENT DATA
+  const image = event.image_url || "/img/event-1.jpg";
+  const venue = event.venue || "Not specified";
+  const location = event.address || event.venue || "Kyrgyzstan";
+
+  const price = Number(event.price ?? 0);
+
+  const formattedDate = event.event_date
+    ? new Date(`${event.event_date}T12:00:00`).toLocaleDateString("en-US", {
+        year: "numeric",
+        month: "long",
+        day: "numeric",
+      })
+    : "Date to be announced";
+
+  const formattedTime = event.start_time
+    ? event.start_time.slice(0, 5)
+    : "Time to be announced";
+
+  // SHARE
   const handleShare = async () => {
     const shareData = {
       title: event.title,
@@ -61,22 +114,15 @@ const EventDetails = () => {
     }
   };
 
-  // ADD TO FAVORITES
+  // FAVORITE
   const handleFavorite = () => {
-    setIsFavorite((prev) => !prev);
+    toggleFavorite(event.id);
   };
 
+  // BOOKING
   const handleBooking = () => {
     navigate(`/payment/${event.id}`);
   };
-  const formattedDate = new Date(`${event.date}T00:00:00`).toLocaleDateString(
-    "en-US",
-    {
-      year: "numeric",
-      month: "long",
-      day: "numeric",
-    },
-  );
 
   return (
     <main className={styles.detailsPage}>
@@ -86,8 +132,9 @@ const EventDetails = () => {
           Back to events
         </Link>
 
+        {/* HERO */}
         <section className={styles.hero}>
-          <img src={event.image} alt={event.title} />
+          <img src={image} alt={event.title} />
 
           <div className={styles.heroOverlay} />
 
@@ -104,7 +151,7 @@ const EventDetails = () => {
 
               <span>
                 <MapPin size={17} />
-                {event.location}
+                {location}
               </span>
             </div>
           </div>
@@ -119,6 +166,7 @@ const EventDetails = () => {
           </button>
         </section>
 
+        {/* CONTENT */}
         <section className={styles.content}>
           <div className={styles.mainInfo}>
             <div className={styles.sectionHeading}>
@@ -126,7 +174,9 @@ const EventDetails = () => {
               <h2>About the experience</h2>
             </div>
 
-            <p className={styles.description}>{event.description}</p>
+            <p className={styles.description}>
+              {event.description || "No description available."}
+            </p>
 
             <div className={styles.infoGrid}>
               <div className={styles.infoCard}>
@@ -143,7 +193,7 @@ const EventDetails = () => {
 
                 <div>
                   <small>Time</small>
-                  <strong>{event.time}</strong>
+                  <strong>{formattedTime}</strong>
                 </div>
               </div>
 
@@ -152,7 +202,7 @@ const EventDetails = () => {
 
                 <div>
                   <small>Venue</small>
-                  <strong>{event.venue}</strong>
+                  <strong>{venue}</strong>
                 </div>
               </div>
 
@@ -160,35 +210,35 @@ const EventDetails = () => {
                 <Users />
 
                 <div>
-                  <small>Organizer</small>
-                  <strong>{event.organizer}</strong>
+                  <small>Available tickets</small>
+                  <strong>{event.tickets ?? 0}</strong>
                 </div>
               </div>
             </div>
 
+            {/* LOCATION */}
             <div className={styles.venueSection}>
               <h2>Event location</h2>
 
               <div className={styles.venuePlaceholder}>
                 <MapPin size={35} />
 
-                <strong>{event.venue}</strong>
+                <strong>{venue}</strong>
 
-                <span>{event.location}</span>
+                <span>{location}</span>
               </div>
             </div>
           </div>
 
+          {/* BOOKING CARD */}
           <aside className={styles.bookingCard}>
             <div className={styles.bookingTop}>
               <span>STARTING FROM</span>
 
               <div className={styles.price}>
-                {event.price === 0
-                  ? "Free"
-                  : event.price.toLocaleString("en-US")}
+                {price === 0 ? "Free" : price.toLocaleString("en-US")}
 
-                {event.price !== 0 && <small>сом</small>}
+                {price !== 0 && <small>сом</small>}
               </div>
             </div>
 
@@ -208,15 +258,17 @@ const EventDetails = () => {
               type="button"
               className={styles.bookButton}
               onClick={handleBooking}
+              disabled={Number(event.tickets) <= 0}
             >
-              Book tickets
+              {Number(event.tickets) <= 0 ? "Sold out" : "Book tickets"}
+
               <ArrowUpRight size={18} />
             </button>
 
             <button
               type="button"
               className={styles.favoriteButton}
-              onClick={() => toggleFavorite(event.id)}
+              onClick={handleFavorite}
             >
               <Heart size={17} fill={favorite ? "currentColor" : "none"} />
 
@@ -224,7 +276,7 @@ const EventDetails = () => {
             </button>
 
             <p className={styles.bookingNote}>
-              Ticket availability and booking will be connected later.
+              Ticket booking is available through the payment page.
             </p>
           </aside>
         </section>

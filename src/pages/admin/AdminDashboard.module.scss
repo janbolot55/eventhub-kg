@@ -417,3 +417,87 @@
     }
   }
 }
+.viewButton {
+  text-decoration: none;
+  white-space: nowrap;
+
+  &:hover {
+    color: #b97700;
+  }
+}
+
+.draft {
+  color: #666978;
+  background: #f0f1f5;
+}
+
+.empty {
+  padding: 20px 0;
+  color: #858897;
+  font-size: 13px;
+  text-align: center;
+}
+
+.error {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+
+  padding: 15px;
+  border-radius: 10px;
+
+  color: #b42318;
+  background: #ffebeb;
+
+  button {
+    border: none;
+    background: transparent;
+    color: inherit;
+    font-weight: 700;
+    cursor: pointer;
+  }
+}
+
+.refreshButton {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+
+  margin-left: auto;
+  padding: 10px 14px;
+
+  border: 1px solid #e8e9ef;
+  border-radius: 8px;
+
+  background: #fff;
+  color: #555968;
+
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+
+  &:hover {
+    background: #f5f5f8;
+  }
+
+  &:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+}
+
+.userMeta span {
+  text-transform: capitalize;
+}
+
+@media (max-width: 600px) {
+  .activityPanel {
+    flex-wrap: wrap;
+  }
+
+  .refreshButton {
+    margin-left: 0;
+  }
+}
